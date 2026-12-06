@@ -7,6 +7,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $projectRoot = $PSScriptRoot
 $headers = $null
+$inspectionDirectory = $null
 $previousInteractive = $env:GCM_INTERACTIVE
 $newline = [string][char]10
 Push-Location $projectRoot
@@ -62,11 +63,19 @@ try {
         $ApkPath = Join-Path $appBuild 'outputs/apk/release/app-release.apk'
     }
     $ApkPath = (Resolve-Path -LiteralPath $ApkPath).Path
-    $signature = @(& (Join-Path $buildTools.FullName 'apksigner.bat') verify --verbose --print-certs $ApkPath)
+    $inspectionApk = $ApkPath
+    if ($ApkPath -match '[^\x00-\x7F]') {
+        $inspectionDirectory = Join-Path ([IO.Path]::GetTempPath()) ('suicun-release-' + [Guid]::NewGuid().ToString('N'))
+        if ($inspectionDirectory -match '[^\x00-\x7F]') { throw 'Set TEMP to an ASCII-only directory for Android SDK tools.' }
+        New-Item -ItemType Directory -Path $inspectionDirectory | Out-Null
+        $inspectionApk = Join-Path $inspectionDirectory 'release.apk'
+        Copy-Item -LiteralPath $ApkPath -Destination $inspectionApk
+    }
+    $signature = @(& (Join-Path $buildTools.FullName 'apksigner.bat') verify --verbose --print-certs $inspectionApk)
     if ($LASTEXITCODE -ne 0) { throw 'APK signature verification failed.' }
     $certificate = ($signature | Where-Object { $_ -match '^Signer #1 certificate SHA-256 digest:' } | Select-Object -First 1) -replace '^.*digest:\s*', ''
     if (-not $certificate) { throw 'APK signing certificate was not found.' }
-    $badging = (& (Join-Path $buildTools.FullName 'aapt.exe') dump badging $ApkPath) -join $newline
+    $badging = (& (Join-Path $buildTools.FullName 'aapt.exe') dump badging $inspectionApk) -join $newline
     if ($LASTEXITCODE -ne 0) { throw 'Could not inspect APK metadata.' }
     if ($badging -notmatch "package: name='cn\.suicun\.money' versionCode='(\d+)' versionName='([^']+)'") { throw 'Unexpected APK package.' }
     if ([int]$Matches[1] -ne $versionCode -or $Matches[2] -ne $version) { throw 'APK version does not match the committed source.' }
@@ -160,6 +169,11 @@ try {
     Write-Output ('Published release: ' + $verified.html_url)
 } finally {
     if ($headers) { $headers.Clear() }
+    if ($inspectionDirectory -and (Test-Path -LiteralPath $inspectionDirectory)) {
+        $temporaryApk = Join-Path $inspectionDirectory 'release.apk'
+        if (Test-Path -LiteralPath $temporaryApk) { Remove-Item -LiteralPath $temporaryApk }
+        Remove-Item -LiteralPath $inspectionDirectory
+    }
     $credential = $null
     $passwordLine = $null
     $env:GCM_INTERACTIVE = $previousInteractive
