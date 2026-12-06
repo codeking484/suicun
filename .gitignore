@@ -9,6 +9,7 @@ signing/
 toolchain.local.json
 *.iml
 work/
+.release/
 *.apk
 *.aab
 *.jks

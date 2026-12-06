@@ -6,6 +6,12 @@
 
 界面预览使用自动化测试中的示例数据，正式安装后的账本为空。
 
+## 下载安装
+
+进入 [Releases](https://github.com/codeking484/suicun/releases)，打开需要的版本，在 Assets 中下载对应的 APK。每个正式版本单独保留安装包、更新说明和 SHA-256 校验文件；GitHub 自动生成的 Source code 压缩包是源码，不能直接安装。
+
+仓库目前为私有，下载时需要登录有仓库访问权限的 GitHub 账号。应用要求 Android 8.0 及以上；升级时使用同一签名的更高版本 APK 覆盖安装，建议先在应用内导出备份。
+
 ## 已实现功能
 
 - **日常记账**：收入、支出、账户间转账；金额支持加减乘除、括号；日期、备注、编辑和删除。
@@ -74,6 +80,31 @@ Windows 上如果中文项目路径导致测试工具兼容问题，可在 local
 ## 发布签名
 
 签名文件应保存在 signing/release.jks（别名 suicun），配置在 signing.properties，使用 storePassword 和 keyPassword 两个属性；两者均被 .gitignore 排除。请另行妥善备份，勿提交到 GitHub。后续升级必须使用相同签名，丢失签名可能无法覆盖安装。其他开发者可直接构建 debug 版，或配置自己的 release 签名。
+
+## 发布每个版本
+
+使用本地脚本发布，不需要把签名私钥上传到 GitHub。脚本默认执行单元测试、Release 构建和 Lint，检查 APK 签名、包名、版本及网络权限，再建立对应版本的 Release，上传 APK 和校验文件；所有附件验证完成后才发布该 Release。
+
+1. 在 app/build.gradle.kts 中更新 versionName，并递增 versionCode。
+2. 在 release-notes/ 中新增同版本的 Markdown 更新说明，例如 1.0.1.md。
+3. 提交并推送源码，确保本地工作区干净且当前提交已推送到 origin。
+4. 在配好 JDK 17、Android SDK 和原始签名的 Windows 电脑上运行：
+
+~~~powershell
+.\publish-release.ps1
+~~~
+
+GitHub 登录使用 Git Credential Manager（随 Git for Windows 安装）。首次登录可执行 git credential-manager github login --browser。脚本默认从 origin 读取 GitHub 仓库地址，凭据只在当前进程内使用，不写入项目文件。
+
+发布名称为 Suicun v版本号，标签为 v版本号，附件为 Suicun-版本号.apk 和 SHA256SUMS.txt。旧版本不会被删除或覆盖；同版本已发布时脚本会停止。发布中断后可以重新运行，继续该版本的草稿。已发布版本需要修正时应递增版本号。
+
+对已经完成测试的现有安装包，可以显式提供路径：
+
+~~~powershell
+.\publish-release.ps1 -ApkPath '安装包\穗存-1.0.0.apk'
+~~~
+
+指定 ApkPath 会跳过重新构建和测试，但仍检查 APK 签名、包名、版本、非调试配置与权限。添加 -ValidateOnly 可只做本地验证，不发布。临时附件位于 .release/，不会提交到 Git。
 
 ## 代码结构
 
