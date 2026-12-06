@@ -7,6 +7,7 @@ import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import cn.suicun.money.data.*
+import cn.suicun.money.automation.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import java.io.ByteArrayOutputStream
@@ -16,6 +17,11 @@ import java.time.YearMonth
 data class Preferences(val theme: String = "SYSTEM", val hidden: Boolean = false, val appLock: Boolean = false, val lastBackup: Long = 0)
 class LedgerViewModel(application: Application) : AndroidViewModel(application) {
     val repository = (application as SuicunApplication).repository
+    val autoSettings = (application as SuicunApplication).autoSettings
+    private val bookkeeper = (application as SuicunApplication).bookkeeper
+    val autoSources = repository.dao.autoSources().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val autoRecords = repository.dao.autoRecords().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val pendingNotices = repository.dao.pendingNoticeCount().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
     val data = repository.data.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), LedgerData())
     private val prefs = application.getSharedPreferences("preferences", 0)
     val preferences = MutableStateFlow(Preferences(prefs.getString("theme", "SYSTEM") ?: "SYSTEM", prefs.getBoolean("hidden", false), prefs.getBoolean("appLock", false), prefs.getLong("lastBackup", 0)))
@@ -42,6 +48,11 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
     fun saveEntry(entry: Entry, done: () -> Unit) = perform("已保存这笔账", done) { repository.saveEntry(entry) }
+    fun saveAutoSource(source: AutoSource, done: () -> Unit) = perform("自动记账来源已保存", done) { bookkeeper.saveSource(source) }
+    fun deleteAutoSource(source: AutoSource, done: () -> Unit) = perform("来源已移除，已有账目保留", done) { repository.dao.deleteAutoSource(source) }
+    fun confirmNotice(id: String, entry: Entry, done: () -> Unit) = perform("已确认入账", done) { bookkeeper.confirm(id, entry) }
+    fun ignoreNotice(id: String) = perform("已忽略这条通知") { bookkeeper.ignore(id) }
+    fun undoNotice(id: String, done: () -> Unit) = perform("已撤销这笔入账", done) { bookkeeper.undo(id) }
     fun deleteEntry(entry: Entry, done: () -> Unit) = perform("已删除记录", done) { repository.dao.deleteEntry(entry) }
     fun saveAccount(account: Account, done: () -> Unit) = perform("账户已更新", done) { repository.saveAccount(account) }
     fun saveCategory(category: Category, done: () -> Unit) = perform("分类已更新", done) { repository.saveCategory(category) }
@@ -89,6 +100,7 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
     fun decodeImport(password: String?, ready: () -> Unit) = perform(done = ready) { pendingRestore = BackupCodec.decode(pendingImport ?: error("请重新选择备份文件"), password) }
     fun restoreImport(done: () -> Unit) = perform("备份已恢复", done) {
         val incoming = pendingRestore ?: error("请先读取备份")
+        autoSettings.setEnabled(false)
         val previous = BackupCodec.encode(repository.snapshot())
         val atomic = AtomicFile(undoFile); val stream = atomic.startWrite()
         try { stream.write(previous); atomic.finishWrite(stream) } catch (e: Exception) { atomic.failWrite(stream); throw e }
@@ -96,6 +108,7 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
     }
     fun undoRestore(done: () -> Unit) = perform("已恢复到上次导入之前的账本", done) {
         require(undoFile.exists()) { "还没有可撤销的恢复操作" }
+        autoSettings.setEnabled(false)
         repository.restore(BackupCodec.decode(undoFile.readBytes())); undoFile.delete()
     }
 }

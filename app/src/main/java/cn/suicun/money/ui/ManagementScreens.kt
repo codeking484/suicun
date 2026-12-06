@@ -118,13 +118,14 @@ fun SettingsRow(icon: ImageVector, title: String, subtitle: String, onClick: () 
     }
 }
 @Composable
-fun MineScreen(d: LedgerData, preferences: Preferences, onRoute: (String) -> Unit, onPreferences: (Preferences) -> Unit, onLock: (Boolean) -> Unit) {
+fun MineScreen(d: LedgerData, preferences: Preferences, onRoute: (String) -> Unit, onPreferences: (Preferences) -> Unit, onLock: (Boolean) -> Unit, pendingNotices: Int = 0) {
     var about by rememberSaveable { mutableStateOf(false) }
     LazyColumn(contentPadding = PagePadding, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         item { AppCard(color = MaterialTheme.colorScheme.primaryContainer) { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) { IconTile(Icons.Outlined.Spa, size = 56.dp); Column { Text("穗存", style = MaterialTheme.typography.headlineSmall); Text("认真生活，让小钱长成心愿。", style = MaterialTheme.typography.bodySmall) } }; Muted("${d.entries.size} 笔记录 · ${d.goals.size} 个心愿 · 全部保存在本机") } }
         item { AppCard {
             SettingsRow(Icons.Outlined.AccountBalanceWallet, "账户管理", "余额、钱包与信用卡", { onRoute("accounts") })
             SettingsRow(Icons.Outlined.Category, "分类管理", "让每笔收支各有归处", { onRoute("categories") })
+            SettingsRow(Icons.Outlined.NotificationsActive, "自动记账", if (pendingNotices > 0) "有 " + pendingNotices + " 条通知待确认" else "本地识别收支通知，减少手动输入", { onRoute("automation") })
             SettingsRow(Icons.Outlined.EventRepeat, "定期记账", "工资、房租与固定订阅", { onRoute("recurring") })
             SettingsRow(Icons.Outlined.FolderCopy, "备份与导出", "加密备份、恢复与 CSV 导出", { onRoute("backup") })
         } }
@@ -134,14 +135,14 @@ fun MineScreen(d: LedgerData, preferences: Preferences, onRoute: (String) -> Uni
             SettingsRow(Icons.Outlined.VisibilityOff, "隐藏金额", "用圆点遮住页面上的金额", { onPreferences(preferences.copy(hidden = !preferences.hidden)) }) { Switch(preferences.hidden, { onPreferences(preferences.copy(hidden = it)) }) }
             SettingsRow(Icons.Outlined.Fingerprint, "应用锁", "使用系统验证；开启后禁止截图", { onLock(!preferences.appLock) }) { Switch(preferences.appLock, onLock) }
         } }
-        item { AppCard { SettingsRow(Icons.Outlined.Info, "关于穗存", "版本 1.0.0 · 无广告 · 无需联网", { about = true }); Muted("请定期导出备份。卸载应用、清除应用数据或遗失手机，都可能使本机账本丢失。") } }
+        item { AppCard { SettingsRow(Icons.Outlined.Info, "关于穗存", "版本 " + cn.suicun.money.BuildConfig.VERSION_NAME + " · 无广告 · 无需联网", { about = true }); Muted("请定期导出备份。卸载应用、清除应用数据或遗失手机，都可能使本机账本丢失。") } }
     }
     if (about) AlertDialog(onDismissRequest = { about = false }, title = { Text("关于穗存") }, text = { Text("一个只属于你的离线账本。\n\n• 人民币记账，金额精确到分。\n• 不注册账号、不接入广告或统计 SDK。\n• 不申请网络权限，不自动上传数据。\n• 账本存于应用私有目录；应用锁保护界面，不代表数据库已加密。\n• 备份可使用独立密码加密，密码无法找回。\n• 存钱功能只记录进度，不涉及真实转账。") }, confirmButton = { TextButton({ about = false }) { Text("知道了") } })
 }
 @Composable
 fun BackupScreen(preferences: Preferences, busy: Boolean, onExport: () -> Unit, onImport: () -> Unit, onCsv: () -> Unit, onUndo: () -> Unit) {
     LazyColumn(contentPadding = PagePadding, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        item { AppCard(color = MaterialTheme.colorScheme.primaryContainer) { Icon(Icons.Outlined.VerifiedUser, null); Text("你的账本，由你保管", style = MaterialTheme.typography.titleLarge); Text("完整备份包含账户、流水、目标、存取记录、预算和定期账单。外观与应用锁设置留在当前手机。", style = MaterialTheme.typography.bodyMedium); Muted(if (preferences.lastBackup == 0L) "还没有导出过完整备份" else "最近导出：${Instant.ofEpochMilli(preferences.lastBackup).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))}") } }
+        item { AppCard(color = MaterialTheme.colorScheme.primaryContainer) { Icon(Icons.Outlined.VerifiedUser, null); Text("你的账本，由你保管", style = MaterialTheme.typography.titleLarge); Text("完整备份包含账户、流水、目标、存取记录、预算和定期账单。外观与应用锁设置留在当前手机。已入账的自动流水包含在备份中；通知授权、来源配置及待确认记录不备份，恢复后需重新开启并配置。", style = MaterialTheme.typography.bodyMedium); Muted(if (preferences.lastBackup == 0L) "还没有导出过完整备份" else "最近导出：${Instant.ofEpochMilli(preferences.lastBackup).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))}") } }
         item { AppCard { Text("完整备份", style = MaterialTheme.typography.titleMedium); Text("保存到你选择的位置。建议启用密码加密，并将备份另存一份。", style = MaterialTheme.typography.bodyMedium); Button(onExport, Modifier.fillMaxWidth(), enabled = !busy) { Icon(Icons.Outlined.SaveAlt, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("导出完整备份") }; OutlinedButton(onImport, Modifier.fillMaxWidth(), enabled = !busy) { Text("从备份恢复") } } }
         item { AppCard { Text("表格导出", style = MaterialTheme.typography.titleMedium); Muted("将全部流水导出为 UTF-8 CSV，可用 Excel 打开。CSV 不含目标和预算，不能用于完整恢复。"); OutlinedButton(onCsv, Modifier.fillMaxWidth(), enabled = !busy) { Text("导出流水 CSV") } } }
         item { AppCard { Text("恢复保护", style = MaterialTheme.typography.titleMedium); Muted("每次恢复前自动在本机保留一份快照。如果导入有误，可撤销最近一次恢复。撤销会丢弃该次恢复后的新修改。"); TextButton(onUndo, enabled = !busy) { Text("撤销上次恢复") } } }

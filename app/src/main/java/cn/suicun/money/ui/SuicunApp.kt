@@ -27,6 +27,7 @@ import java.time.format.DateTimeFormatter
 @Composable
 fun SuicunApp(vm: LedgerViewModel, onLock: (Boolean) -> Unit) {
     val d by vm.data.collectAsStateWithLifecycle(); val preferences by vm.preferences.collectAsStateWithLifecycle(); val busy by vm.busy.collectAsStateWithLifecycle(); val initError by vm.initializationError.collectAsStateWithLifecycle()
+    val pendingNotices by vm.pendingNotices.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var page by rememberSaveable { mutableStateOf("home") }; var parent by rememberSaveable { mutableStateOf("home") }
     var monthText by rememberSaveable { mutableStateOf(YearMonth.now().toString()) }; val month = YearMonth.parse(monthText)
@@ -34,7 +35,8 @@ fun SuicunApp(vm: LedgerViewModel, onLock: (Boolean) -> Unit) {
     var budgetCategory by rememberSaveable { mutableStateOf<String?>(null) }; var copyBudget by remember { mutableStateOf(false) }
     var exportDialog by remember { mutableStateOf(false) }; var importDialog by remember { mutableStateOf(false) }; var importEncrypted by remember { mutableStateOf(false) }; var restorePreview by remember { mutableStateOf<LedgerData?>(null) }; var undoDialog by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
-    val modalOpen by rememberUpdatedState(editor != null || exportDialog || importDialog || undoDialog || budgetCategory != null || copyBudget)
+    var automationModal by remember { mutableStateOf(false) }
+    val modalOpen by rememberUpdatedState(editor != null || exportDialog || importDialog || undoDialog || budgetCategory != null || copyBudget || automationModal)
     val mainPages = listOf("home", "records", "savings", "stats", "mine")
     fun navigate(destination: String) { if (destination !in mainPages) parent = page; page = destination }
     fun edit(kind: String, id: String? = null, extra: String? = null) { if (!busy) { editId = id; editContext = extra; editor = kind } }
@@ -48,8 +50,8 @@ fun SuicunApp(vm: LedgerViewModel, onLock: (Boolean) -> Unit) {
     if (!d.ready || initError != null) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { Column(Modifier.fillMaxSize().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) { IconTile(Icons.Outlined.Spa, size = 72.dp); Spacer(Modifier.height(20.dp)); Text("穗存", style = MaterialTheme.typography.headlineLarge); Spacer(Modifier.height(20.dp)); if (initError == null) CircularProgressIndicator() else { Text(initError.orEmpty()); Button(vm::initialize) { Text("重试") } } } }; return
     }
-    Scaffold(containerColor = MaterialTheme.colorScheme.background, snackbarHost = { SnackbarHost(snackbar) }, topBar = {
-        TopAppBar(title = { Text(when(page) { "home" -> "穗存"; "records" -> "账目明细"; "savings" -> "慢慢存钱"; "stats" -> "收支统计"; "mine" -> "我的账本"; "accounts" -> "账户管理"; "categories" -> "分类管理"; "budgets" -> "预算管理"; "recurring" -> "定期记账"; "backup" -> "备份与导出"; else -> "存钱目标" }, style = MaterialTheme.typography.titleLarge) }, navigationIcon = { if (page !in mainPages) IconButton({ page = parent.takeIf { it in mainPages } ?: "home" }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回") } }, actions = {
+    Scaffold(containerColor = MaterialTheme.colorScheme.background, snackbarHost = { SnackbarHost(snackbar) { message -> Snackbar(dismissAction = { IconButton({ message.dismiss() }) { Icon(Icons.Outlined.Close, "关闭提示") } }) { Text(message.visuals.message) } } }, topBar = {
+        TopAppBar(title = { Text(when(page) { "home" -> "穗存"; "records" -> "账目明细"; "savings" -> "慢慢存钱"; "stats" -> "收支统计"; "mine" -> "我的账本"; "accounts" -> "账户管理"; "categories" -> "分类管理"; "budgets" -> "预算管理"; "recurring" -> "定期记账"; "automation" -> "自动记账"; "backup" -> "备份与导出"; else -> "存钱目标" }, style = MaterialTheme.typography.titleLarge) }, navigationIcon = { if (page !in mainPages) IconButton({ page = parent.takeIf { it in mainPages } ?: "home" }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回") } }, actions = {
             if (page in listOf("home", "records")) FilledTonalButton({ edit("entry") }, modifier = Modifier.testTag("add_entry"), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) { Icon(Icons.Outlined.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("记一笔") }
             if (page != "mine" && page != "backup") IconButton({ vm.updatePreferences(preferences.copy(hidden = !hidden)) }) { Icon(if (hidden) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, if (hidden) "显示金额" else "隐藏金额") }
         }, colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background))
@@ -66,7 +68,8 @@ fun SuicunApp(vm: LedgerViewModel, onLock: (Boolean) -> Unit) {
                 "records" -> RecordsScreen(d, hidden, month, { monthText = it.toString() }, { edit("entry", it.id) }, { edit("entry") })
                 "savings" -> SavingsScreen(d, hidden, { navigate("goal:${it.id}") }, { edit("goal") })
                 "stats" -> StatsScreen(d, hidden, month) { monthText = it.toString() }
-                "mine" -> MineScreen(d, preferences, ::navigate, vm::updatePreferences, onLock)
+                "mine" -> MineScreen(d, preferences, ::navigate, vm::updatePreferences, onLock, pendingNotices)
+                "automation" -> AutomationScreen(vm, d, hidden, busy) { automationModal = it }
                 "accounts" -> AccountsScreen(d, hidden, { edit("account") }, { edit("account", it.id) })
                 "categories" -> CategoriesScreen(d, { edit("category", extra = it) }, { edit("category", it.id, it.type) })
                 "budgets" -> BudgetScreen(d, hidden, month, { monthText = it.toString() }, { budgetCategory = it }, { copyBudget = true })

@@ -49,9 +49,9 @@ fun AmountField(value: String, onChange: (String) -> Unit, label: String = "金�
     }
 }
 @Composable
-fun EntryEditor(d: LedgerData, initial: Entry?, busy: Boolean, onClose: () -> Unit, onSave: (Entry) -> Unit, onDelete: (Entry) -> Unit) {
+fun EntryEditor(d: LedgerData, initial: Entry?, busy: Boolean, onClose: () -> Unit, onSave: (Entry) -> Unit, onDelete: (Entry) -> Unit, draft: Boolean = false) {
     var type by rememberSaveable { mutableStateOf(initial?.type ?: EntryType.EXPENSE) }
-    var amount by rememberSaveable { mutableStateOf(initial?.let { plainMoney(it.amountCents) } ?: "") }
+    var amount by rememberSaveable { mutableStateOf(initial?.takeIf { it.amountCents > 0 }?.let { plainMoney(it.amountCents) } ?: "") }
     var account by rememberSaveable { mutableStateOf(initial?.accountId ?: d.accounts.firstOrNull { !it.archived }?.id.orEmpty()) }
     var toAccount by rememberSaveable { mutableStateOf(initial?.toAccountId ?: d.accounts.firstOrNull { !it.archived && it.id != account }?.id.orEmpty()) }
     var category by rememberSaveable { mutableStateOf(initial?.categoryId ?: d.categories.firstOrNull { it.type == type && !it.archived }?.id.orEmpty()) }
@@ -59,9 +59,10 @@ fun EntryEditor(d: LedgerData, initial: Entry?, busy: Boolean, onClose: () -> Un
     var note by rememberSaveable { mutableStateOf(initial?.note ?: "") }
     var error by remember { mutableStateOf<String?>(null) }; var delete by remember { mutableStateOf(false) }
     val accounts = d.accounts.filter { !it.archived || it.id == account || it.id == toAccount }.map { it.id to it.name }
-    FormShell(if (initial == null) "记一笔" else "编辑记录", busy, onClose, onSave = {
+    FormShell(if (draft) "确认通知记账" else if (initial == null) "记一笔" else "编辑记录", busy, onClose, onSave = {
         runCatching { val entry = Entry(initial?.id ?: newId(), type, MoneyMath.cents(amount), account, if (type == EntryType.TRANSFER) toAccount else null, if (type == EntryType.TRANSFER) null else category, date, note.trim(), initial?.createdAt ?: System.currentTimeMillis()); LedgerRepository.validateEntry(entry, d.accounts, d.categories); onSave(entry) }.onFailure { error = it.message ?: "请检查填写内容" }
-    }, saveLabel = "保存记录", actions = { if (initial != null) IconButton({ delete = true }, enabled = !busy) { Icon(Icons.Outlined.DeleteOutline, "删除记录") } }) {
+    }, saveLabel = if (draft) "确认并入账" else "保存记录", actions = { if (initial != null && !draft) IconButton({ delete = true }, enabled = !busy) { Icon(Icons.Outlined.DeleteOutline, "删除记录") } }) {
+        if (draft) Muted("请核对金额、收支方向和实际扣款账户。重复通知可返回后忽略；自己的账户之间划转请改为转账。")
         ChoiceChips(listOf(EntryType.EXPENSE to "支出", EntryType.INCOME to "收入", EntryType.TRANSFER to "转账"), type) { newType -> type = newType; category = d.categories.firstOrNull { it.type == newType && !it.archived }?.id.orEmpty(); error = null }
         AmountField(amount, { amount = it; error = null })
         ErrorText(error)

@@ -118,6 +118,7 @@ class LedgerRepository(val database: LedgerDatabase) {
     suspend fun restore(data: LedgerData) {
         BackupCodec.validate(data)
         database.withTransaction {
+            dao.clearAutoRecords(); dao.clearAutoSources()
             dao.clearRules(); dao.clearGoalEvents(); dao.clearEntries(); dao.clearBudgets(); dao.clearGoals(); dao.clearCategories(); dao.clearAccounts()
             data.accounts.forEach { dao.putAccount(it) }; data.categories.forEach { dao.putCategory(it) }
             data.entries.forEach { dao.putEntry(it) }; data.goals.forEach { dao.putGoal(it) }
